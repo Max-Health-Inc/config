@@ -1,7 +1,7 @@
 {
   "name": "@max-health-inc/config",
-  "version": "5.2.0",
-  "description": "Shared configs (tsconfig, eslint, vite, vitest), the doccheck doc-quality CLI and check tooling (tsgo, run-parallel, wrangler-check) for Max Health repos",
+  "version": "5.3.0",
+  "description": "Shared configs (tsconfig, eslint, vite, vitest), the doccheck doc-quality CLI and check tooling (tsgo, run-parallel, wrangler-check, workspace-check) for Max Health repos",
   "type": "module",
   "repository": {
     "type": "git",
@@ -54,7 +54,8 @@
     "release-tag": "./vite/release-tag-cli.js",
     "wrangler-check": "./wrangler/check-cli.js",
     "run-parallel": "./parallel/cli.js",
-    "tsgo": "./tsgo/cli.js"
+    "tsgo": "./tsgo/cli.js",
+    "workspace-check": "./workspace-check/cli.js"
   },
   "files": [
     "tsconfig",
@@ -67,6 +68,7 @@
     "wrangler",
     "parallel",
     "tsgo",
+    "workspace-check",
     "!eslint/*.test.js",
     "!oxlint/*.test.js",
     "!oxlint/generate.js",
@@ -74,7 +76,8 @@
     "!wrangler/*.test.js",
     "!doccheck/*.test.js",
     "!parallel/*.test.js",
-    "!tsgo/*.test.js"
+    "!tsgo/*.test.js",
+    "!workspace-check/*.test.js"
   ],
   "license": "MIT",
   "optionalDependencies": {
@@ -103,15 +106,17 @@
     "@eslint/js": ">=9",
     "eslint": ">=9",
     "globals": ">=15",
+    "typescript": ">=5",
     "typescript-eslint": ">=8"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.1.2",
+    "typescript": "^6.0.3",
     "vite": "^8.3.5",
     "vite-plugin-singlefile": "^2.3.4"
   },
   "scripts": {
     "generate": "node oxlint/generate.js",
-    "test": "node --test \"vite/*.test.js\" \"eslint/*.test.js\" \"oxlint/*.test.js\" \"wrangler/*.test.js\" \"doccheck/*.test.js\" \"parallel/*.test.js\" \"tsgo/*.test.js\""
+    "test": "node --test \"vite/*.test.js\" \"eslint/*.test.js\" \"oxlint/*.test.js\" \"wrangler/*.test.js\" \"doccheck/*.test.js\" \"parallel/*.test.js\" \"tsgo/*.test.js\" \"workspace-check/*.test.js\""
   }
 }
