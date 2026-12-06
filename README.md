@@ -426,6 +426,7 @@ export default defineConfig({
 | `tsgo` | CLI: TypeScript 7's native compiler beside a root TypeScript 6 |
 | `run-parallel` | CLI: package scripts at once, each one's output printed whole |
 | `wrangler-check` | CLI: dry-run deploy of every Worker environment, failing on config warnings |
+| `workspace-check` | CLI: a script in every workspace, skipping those whose inputs are unchanged since a passing run |
 
 ## doccheck
 
@@ -574,6 +575,38 @@ Each script's output is buffered and printed whole when it finishes, under a `âœ
 the run. Scripts run with the package manager that started `run-parallel` (`npm run check` uses
 npm, `bun run check` uses bun). It prints no `::group::` lines, since CI already wraps the gate in
 one and GitHub Actions groups do not nest.
+
+## workspace-check
+
+Runs a script in every workspace of a monorepo that has it, and skips a workspace while nothing it
+can depend on changed since a passing run:
+
+```json
+{
+  "scripts": {
+    "lint": "workspace-check lint",
+    "typecheck": "workspace-check typecheck",
+    "test": "workspace-check test --with migrations",
+    "check:worker": "workspace-check check:worker"
+  }
+}
+```
+
+A passing run leaves a marker in `node_modules/.cache/workspace-check`. It holds a hash over every
+git-visible file of the workspace and of every unit its tsconfig programs reach, where a unit is a
+workspace, a top-level directory or the root's own files (`package.json`, the lockfile, shared
+configs). The hash also covers the targets of relative imports, `paths` and `rootDirs`, and the
+task, bun, node, platform and arch. Contents are hashed, not timestamps, so a fresh CI checkout
+matches: point the shared check workflow's `cache-path` at that directory and CI skips too.
+
+- `--with <unit>` adds a unit the script reads without importing it, such as the SQL migrations a
+  test suite replays. A file no import reaches is otherwise invisible to the hash.
+- `--no-cache`, or `WORKSPACE_CHECK_CACHE=0`, runs every workspace.
+- `WORKSPACE_CHECK_CONCURRENCY` caps how many run at once (default: the core count, at least 4).
+
+Workspaces come from `package.json` `workspaces` or `pnpm-workspace.yaml`. Scripts run with the
+package manager that started the check, slowest first, and each one's output is printed whole.
+`typescript` is a peer dependency: the inputs come from the TypeScript API.
 
 ## Vitest Options
 
