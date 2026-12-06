@@ -407,6 +407,9 @@ export default defineConfig({
       git tag "v$VERSION" "$GITHUB_SHA" && git push origin "v$VERSION"
   ```
   Check out with `fetch-depth: 0` so tags and the merge's second parent are there.
+- **Workers.** `build-version` prints the build version of the package in the working directory
+  for `wrangler deploy --define "__APP_VERSION__:\"$(npx --no-install build-version)\""`, with the
+  channel read from `VITE_RELEASE_CHANNEL` or the branch, like `releaseDefines`.
 
 ## What's included
 
