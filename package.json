@@ -1,6 +1,6 @@
 {
   "name": "@max-health-inc/config",
-  "version": "5.3.0",
+  "version": "5.4.0",
   "description": "Shared configs (tsconfig, eslint, vite, vitest), the doccheck doc-quality CLI and check tooling (tsgo, run-parallel, wrangler-check, workspace-check) for Max Health repos",
   "type": "module",
   "repository": {
@@ -51,6 +51,7 @@
   "bin": {
     "doccheck": "./doccheck/cli.js",
     "release-version": "./vite/release-cli.js",
+    "build-version": "./vite/build-version-cli.js",
     "release-tag": "./vite/release-tag-cli.js",
     "wrangler-check": "./wrangler/check-cli.js",
     "run-parallel": "./parallel/cli.js",

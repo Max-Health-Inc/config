@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import {
   baseVersion,
   changelogEntries,
@@ -76,5 +78,13 @@ describe('changelog entries', () => {
 
   it('stops at the limit', () => {
     assert.equal(changelogEntries(['fix: a', 'fix: b', 'fix: c'], 2).length, 2)
+  })
+})
+
+describe('build-version', () => {
+  it('prints the build version of the package in the working directory', () => {
+    const cli = fileURLToPath(new URL('./build-version-cli.js', import.meta.url))
+    const out = execFileSync(process.execPath, [cli], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, VITE_RELEASE_CHANNEL: 'beta' } }).toString()
+    assert.match(out, /^\d+\.\d+\.\d+-beta\.\d{12}\.[0-9a-f]{7}$/)
   })
 })
