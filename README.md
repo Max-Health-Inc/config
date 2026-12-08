@@ -410,6 +410,10 @@ export default defineConfig({
 - **Workers.** `build-version` prints the build version of the package in the working directory
   for `wrangler deploy --define "__APP_VERSION__:\"$(npx --no-install build-version)\""`, with the
   channel read from `VITE_RELEASE_CHANNEL` or the branch, like `releaseDefines`.
+- **Runtime.** `@max-health-inc/config/vite/build-info` reads the defines in app code:
+  `appVersion()` is `__APP_VERSION__`, or `dev` when it is absent or empty; `appChangelog()` is
+  `__APP_CHANGELOG__`, or `[]`. Bundlers apply `define` to dependencies too (esbuild, so
+  `wrangler deploy --define` and Vite), so no app declares the globals itself.
 
 ## What's included
 
