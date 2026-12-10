@@ -55,6 +55,40 @@ export const securityRules = {
   'no-new-func': 'error',
 }
 
+// ── PHI-safe logging (opt-in) ───────────────────────────────
+const LOG_CALL =
+  "CallExpression[callee.type='MemberExpression'][callee.object.name=/^(log|logger|[a-z][A-Za-z]*Log)$/][callee.property.name=/^(debug|info|warn|error)$/]"
+
+const PERSONAL_FIELDS = 'patientId|patient|subject|name|givenName|familyName|email|phone|birthDate|address|body|detail|content|text|prompt|messages'
+
+/**
+ * For apps whose errors and requests can carry health information: a log call takes a fixed
+ * message, an error object (`{ err }`, written per `setErrorDetail`) and plain values, never an
+ * error's message as text, a field that names a person or holds what they sent, or a message
+ * built from values.
+ */
+export const phiLogRules = {
+  'no-restricted-syntax': [
+    'error',
+    {
+      selector: `${LOG_CALL} MemberExpression[property.name='message']`,
+      message: 'Log the error object ({ err }), not its message: the message can quote a record.',
+    },
+    {
+      selector: `${LOG_CALL} CallExpression[callee.name='String']`,
+      message: 'Log the error object ({ err }), not String(error): the text can quote a record.',
+    },
+    {
+      selector: `${LOG_CALL} > ObjectExpression > Property[key.name=/^(${PERSONAL_FIELDS})$/]`,
+      message: 'This field can name a person or carry what they sent; the request id is enough to find the request.',
+    },
+    {
+      selector: `${LOG_CALL} > TemplateLiteral[expressions.length>0]`,
+      message: 'Write the message as fixed text and pass values as fields.',
+    },
+  ],
+}
+
 // ── Strict rules (opt-in) ───────────────────────────────────
 export const strictRules = {
   '@typescript-eslint/no-non-null-assertion': 'error',
