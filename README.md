@@ -638,6 +638,7 @@ package manager that started the check, slowest first, and each one's output is 
 | `typeChecked` | `true` | Enable `no-floating-promises`, `await-thenable`, `no-misused-promises`, the `no-unsafe-*` rules and `no-unnecessary-type-assertion` |
 | `security` | `false` | Enable `no-eval`, `no-implied-eval`, `no-new-func` |
 | `strict` | `false` | Enable `no-non-null-assertion`, `consistent-type-assertions` (no `as` casts; `as const` stays allowed), `no-empty-object-type`, `object-shorthand`, `prefer-template` |
+| `phi` | `false` | PHI-safe logging for apps that handle health information: a call on a logger (`log`, `logger`, `*Log`) may not log an error's `.message` or `String(error)` (pass `{ err }`, written per worker-utils `setErrorDetail`), a field such as `patientId`, `name`, `email`, `body` or `prompt`, or a message built with a template from values. Source files only |
 | `ignores` | `[]` | Additional ignore patterns |
 | `extraRules` | `{}` | Additional rules to merge |
 | `tests` | `false` | Lint test files. Opt-in: consumers pin caret ranges and CI installs with `--no-frozen-lockfile`, so linting tests by default would redden a repo on an unrelated PR |

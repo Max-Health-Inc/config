@@ -1,22 +1,23 @@
 import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
-import { sharedRules, typeCheckedRules, securityRules, strictRules, bunTestRules } from './rules.js'
+import { sharedRules, typeCheckedRules, securityRules, strictRules, bunTestRules, phiLogRules } from './rules.js'
 
 export const recommended = [js.configs.recommended, tseslint.configs.recommended]
 
 /**
  * The rule set every factory block starts from, in override order.
  *
- * @param {{ typeChecked?: boolean, security?: boolean, strict?: boolean, extraRules?: object, bunTests?: boolean, extra?: object }} options
+ * @param {{ typeChecked?: boolean, security?: boolean, strict?: boolean, phi?: boolean, extraRules?: object, bunTests?: boolean, extra?: object }} options
  */
-export function composeRules({ typeChecked, security, strict, extraRules, bunTests = false, extra = {} }) {
+export function composeRules({ typeChecked, security, strict, phi = false, extraRules, bunTests = false, extra = {} }) {
   return {
     ...sharedRules,
     ...(typeChecked ? typeCheckedRules : {}),
     ...(typeChecked && bunTests ? bunTestRules : {}),
     ...(security ? securityRules : {}),
     ...(strict ? strictRules : {}),
+    ...(phi ? phiLogRules : {}),
     ...extra,
     ...extraRules,
   }
@@ -61,6 +62,7 @@ export function testFilesConfig({ files, globals, tsconfigRootDir, testTsconfig,
  * @property {boolean} [typeChecked] - Enable type-checked rules (default: true)
  * @property {boolean} [security] - Enable security rules (default: false)
  * @property {boolean} [strict] - Enable the strict rules: no non-null assertions or empty object types, object shorthand, template literals (default: false)
+ * @property {boolean} [phi] - Enable PHI-safe logging: log calls take error objects and plain values, never error text or personal fields (default: false)
  * @property {string[]} [ignores] - Additional ignore patterns
  * @property {object} [extraRules] - Additional rules to merge
  * @property {boolean} [tests] - Lint test files (default: false; opt in per repo)
@@ -80,6 +82,7 @@ export function createBaseConfig({
   typeChecked = true,
   security = false,
   strict = false,
+  phi = false,
   ignores = [],
   extraRules = {},
   tests = false,
@@ -100,7 +103,7 @@ export function createBaseConfig({
       files,
       extends: [...recommended, ...presets],
       ...(accessibility && { plugins: accessibility.plugins, settings: accessibility.settings }),
-      rules: composeRules({ typeChecked, security, strict, extraRules, extra: accessibility?.rules }),
+      rules: composeRules({ typeChecked, security, strict, phi, extraRules, extra: accessibility?.rules }),
       languageOptions: languageOptions({ globals, tsconfigRootDir, project: typeChecked ? project : undefined }),
     },
     ...(tests
