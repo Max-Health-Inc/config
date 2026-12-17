@@ -545,9 +545,10 @@ it; `--config <file>` names another. Arguments after `--` go to wrangler: `-- --
 Worker only Vite can bundle, `-- --containers-rollout=none` to skip a container image build. Run it
 in CI before migrations and deploy, so a broken config fails while the database is untouched.
 
-The environments run concurrently and are reported in the order named. `checkWrangler` is async
-and resolves to one `{ env, ok, problem? }` per environment; its `run` option may return the
-`{ status, output }` of a wrangler run directly or as a promise.
+The environments run concurrently and are reported in the order named. When the config has a custom
+`build` command they run one after another, because each run would write to the same output folder.
+`checkWrangler` is async and resolves to one `{ env, ok, problem? }` per environment; its `run` option
+may return the `{ status, output }` of a wrangler run directly or as a promise.
 
 ## tsgo
 
