@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkWrangler, configWarnings, parseCheckArgs, sourceConfig } from './check.js'
+import { checkWrangler, configWarnings, hasCustomBuild, parseCheckArgs, sourceConfig } from './check.js'
 
 const MISPLACED = [
   ' ⛅️ wrangler 4.145.0',
@@ -42,6 +44,35 @@ describe('wrangler-check', () => {
     assert.deepEqual(started, ['', 'beta', 'prod'])
     release.reverse().forEach((done) => done())
     assert.deepEqual((await pending).map((r) => r.env), ['', 'beta', 'prod'])
+  })
+
+  it('runs the environments one after another when the config has its own build', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wrangler-check-test-'))
+    writeFileSync(join(dir, 'wrangler.jsonc'), '{ "build": { "command": "vite build" } }')
+    let active = 0
+    let most = 0
+    const order = []
+    try {
+      const results = await checkWrangler({ envs: ['', 'beta', 'prod'], cwd: dir, run: async (args) => {
+        most = Math.max(most, ++active)
+        order.push(args.includes('--env') ? args[args.indexOf('--env') + 1] : '')
+        await new Promise((resolve) => setImmediate(resolve))
+        active--
+        return { status: 0, output: '' }
+      } })
+      assert.equal(most, 1)
+      assert.deepEqual(order, ['', 'beta', 'prod'])
+      assert.deepEqual(results.map((r) => [r.env, r.ok]), [['', true], ['beta', true], ['prod', true]])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('finds a custom build in either config format, at the top level or in an environment', () => {
+    const builds = ['[build]\ncommand = "vite build"', '[env.beta.build]\ncommand = "vite build"', 'build = { command = "vite build" }', 'build.command = "vite build"', '{ "build": { "command": "vite build" } }']
+    assert.deepEqual(builds.map(hasCustomBuild), builds.map(() => true))
+    const plain = ['name = "app"\nmain = "build/index.js"', '[vars]\nBUILD = "1"', '{ "main": "build/index.js", "assets": { "directory": "build" } }']
+    assert.deepEqual(plain.map(hasCustomBuild), plain.map(() => false))
   })
 
   it('checks every environment named, the top level included', () => {

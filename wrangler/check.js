@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const ANSI = /\u001b\[[0-9;]*m/g
 
 /** Wrangler's own lookup order for a project's config file. */
 const CONFIG_FILES = ['wrangler.json', 'wrangler.jsonc', 'wrangler.toml']
+
+const CUSTOM_BUILD = /^\s*\[(?:env\.[^\]]+\.)?build\]|^\s*build(?:\.command)?\s*=|"build"\s*:\s*\{/m
 
 /**
  * The configuration warning block wrangler prints, or null. Wrangler reports a misplaced key
@@ -36,6 +38,15 @@ export function sourceConfig(cwd, exists = existsSync) {
   return CONFIG_FILES.find((file) => exists(join(cwd, file)))
 }
 
+/**
+ * Whether wrangler runs the project's own build command before it bundles.
+ * @param {string} configText
+ * @returns {boolean}
+ */
+export function hasCustomBuild(configText) {
+  return CUSTOM_BUILD.test(configText)
+}
+
 /** @param {string} env */
 function label(env) {
   return env ? `--env ${env}` : 'top-level'
@@ -59,17 +70,19 @@ function runWrangler(args, cwd) {
 }
 
 /**
- * `wrangler deploy --dry-run` for each environment, all at once: bundles the Worker the way a deploy
- * would and fails on a bundling error or any configuration warning. `""` is the top-level config.
+ * `wrangler deploy --dry-run` for each environment: bundles the Worker the way a deploy would and
+ * fails on a bundling error or any configuration warning. `""` is the top-level config. Runs all at
+ * once, or one by one when the config has a custom build, which writes to the same output each time.
  * `wranglerArgs` go to wrangler as given, e.g. `--no-bundle` for a Worker only Vite can bundle.
  * Results come back in the order `envs` named them.
  * @param {{ envs: string[], config?: string, wranglerArgs?: string[], cwd?: string, run?: (args: string[]) => Promise<{ status: number | null, output: string }> | { status: number | null, output: string } }} options
  * @returns {Promise<{ env: string, ok: boolean, problem?: string }[]>}
  */
-export function checkWrangler({ envs, config, wranglerArgs = [], cwd = process.cwd(), run }) {
+export async function checkWrangler({ envs, config, wranglerArgs = [], cwd = process.cwd(), run }) {
   const exec = run ?? ((args) => runWrangler(args, cwd))
   const file = config ?? sourceConfig(cwd)
-  return Promise.all(envs.map(async (env) => {
+  const path = file && resolve(cwd, file)
+  const check = async (env) => {
     const outdir = mkdtempSync(join(tmpdir(), 'wrangler-check-'))
     try {
       const args = ['deploy', '--dry-run', '--outdir', outdir, ...(file ? ['--config', file] : []), ...(env ? ['--env', env] : []), ...wranglerArgs]
@@ -81,7 +94,11 @@ export function checkWrangler({ envs, config, wranglerArgs = [], cwd = process.c
     } finally {
       rmSync(outdir, { recursive: true, force: true })
     }
-  }))
+  }
+  if (!path || !existsSync(path) || !hasCustomBuild(readFileSync(path, 'utf8'))) return Promise.all(envs.map(check))
+  const results = []
+  for (const env of envs) results.push(await check(env))
+  return results
 }
 
 /**
