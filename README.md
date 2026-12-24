@@ -39,7 +39,7 @@ your project, so it needs no peer declaration at all.
 | `oxlint/type-aware*.json` | `oxlint` (>=1.95), `oxlint-tsgolint` (>=7), install them yourself: not peers, since GitHub Packages drops `peerDependenciesMeta` |
 | `vite` | `vite`, plus `@vitejs/plugin-react` (>=6) **or** `@vitejs/plugin-react-swc` (>=4), resolved from your project's own dependencies. The preset uses `plugin-react` when installed, else the SWC plugin, and otherwise fails naming both |
 | `vite/mcp-app` | `vite` and `vite-plugin-singlefile` (>=2.3), resolved from your project's own dependencies. `freshness` and the other manifest helpers need neither |
-| `vitest` | `vitest` (>=2) |
+| `vitest` | `vitest` (>=2); `workspaceTestConfig` needs `vitest` (>=5) |
 | `tsconfig/*` | nothing (`tsconfig/worker.json` wants `@cloudflare/workers-types`) |
 | `tsconfig/test-bun.json` | `@types/bun` (supplies `bun-types/test`) |
 | `tsgo` | nothing: TypeScript 7's platform binary is an optional dependency of this package (see [tsgo](#tsgo)) |
@@ -368,6 +368,19 @@ export default createVitestConfig({
 })
 ```
 
+A workspace of a monorepo, or any app that tests Worker code in Node, uses `workspaceTestConfig` instead:
+```ts
+import { workspaceTestConfig } from '@max-health-inc/config/vitest'
+
+export default workspaceTestConfig(import.meta.dirname, { test: { include: ['src/**/*.test.ts'] } })
+```
+
+Test files share one module registry, so the app is not imported again for every file. Files that
+call `vi.mock` or `vi.doMock` run in a second, isolated project, because a mock cannot replace a
+module another file already loaded. `cloudflare:sockets` resolves to a stub that throws when called,
+and `@max-network/worker-utils` is inlined so its IMAP and SMTP modules load in Node. The second
+argument is merged over all of it with Vitest's `mergeConfig`.
+
 `coverage` and `reports` are opt-in: a leaf package running `vitest run` should not
 have to name an html/junit destination, and repos that do publish them get one
 layout instead of re-deriving it. Pass an object to either for overrides, and
@@ -427,7 +440,7 @@ export default defineConfig({
 | `eslint/node` | typescript-eslint recommended + type-checked rules + consistent-type-imports |
 | `vite` | `@vitejs/plugin-react` (Oxc via Rolldown, no Babel) or, for an SWC-only app, `@vitejs/plugin-react-swc`; `@` alias, VITE_PROXY_BASE/VITE_BASE env support |
 | `vite/mcp-app` | Single-file MCP App build via `vite-plugin-singlefile`, an input manifest with a content hash as build id, and a `freshness` check |
-| `vitest` | `src/**/*.test.ts` discovery, build-artifact excludes, opt-in v8 coverage and html/junit reports |
+| `vitest` | `src/**/*.test.ts` discovery, build-artifact excludes, opt-in v8 coverage and html/junit reports; `workspaceTestConfig`: a shared module registry with mocking files isolated, and a `cloudflare:sockets` stub |
 | `tsconfig/test-bun.json`, `tsconfig/test-vitest.json` | Test projects, so `tsc -b` covers test files without a runner's globals overriding the environment's |
 | `doccheck` | CLI: badge/link rot, doc examples that must compile, API-docs coverage |
 | `tsgo` | CLI: TypeScript 7's native compiler beside a root TypeScript 6 |
