@@ -1,5 +1,6 @@
-import { posix } from 'node:path'
-import { defineConfig } from 'vitest/config'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, posix } from 'node:path'
+import { configDefaults, defineConfig, mergeConfig } from 'vitest/config'
 
 /** Paths that are never test sources, merged under any caller-supplied excludes. */
 const BASE_EXCLUDE = ['node_modules/**', 'dist/**', 'out/**', '**/coverage/**']
@@ -66,4 +67,48 @@ export function createVitestConfig(options = {}) {
     ...viteConfig,
     test: { ...testConfig, ...test },
   })
+}
+
+/** Resolves the Workers-only `cloudflare:sockets` to a stub, so Node tests can import IMAP and SMTP modules. */
+const workersSockets = {
+  name: 'workers-sockets',
+  enforce: 'pre',
+  resolveId(id) {
+    return id === 'cloudflare:sockets' ? join(import.meta.dirname, 'cloudflare-sockets.js') : null
+  },
+}
+
+const MODULE_MOCK = /\bvi\.(?:do)?[mM]ock\(/
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/
+
+/** Test files under `dir`, relative to `root` and slash-separated; node_modules and dot directories are never entered. */
+function testFiles(root, dir = '') {
+  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = dir ? `${dir}/${entry.name}` : entry.name
+    if (entry.isDirectory()) return entry.name === 'node_modules' || entry.name.startsWith('.') ? [] : testFiles(root, path)
+    return entry.isFile() && TEST_FILE.test(entry.name) ? [path] : []
+  })
+}
+
+/** Most files share one module registry; files that mock modules run isolated, since a mock cannot replace a module another file loaded. */
+function sharedModuleProjects(root) {
+  const mocking = testFiles(root).filter((path) => MODULE_MOCK.test(readFileSync(join(root, path), 'utf8')))
+  const shared = { extends: true, test: { name: 'shared', isolate: false, exclude: [...configDefaults.exclude, ...mocking] } }
+  if (mocking.length === 0) return [shared]
+  return [shared, { extends: true, test: { name: 'isolated', isolate: true, include: mocking } }]
+}
+
+/** Workspace Vitest config; behaviour is documented in index.d.ts. */
+export function workspaceTestConfig(root, overrides = {}) {
+  return mergeConfig(
+    defineConfig({
+      plugins: [workersSockets],
+      test: {
+        fsModuleCachePath: join(root, 'node_modules', '.vitest-cache'),
+        server: { deps: { inline: [/@max-network\/worker-utils/] } },
+        projects: sharedModuleProjects(root),
+      },
+    }),
+    overrides,
+  )
 }

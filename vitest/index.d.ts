@@ -1,4 +1,5 @@
 import type { UserConfig, UserConfigExport } from 'vite'
+import type { ViteUserConfig } from 'vitest/config'
 
 export interface CreateVitestCoverageOptions {
   /** Where the coverage report is written (default: 'test/coverage'). */
@@ -53,3 +54,11 @@ export interface CreateVitestConfigOptions {
 export declare function createVitestConfig(
   options?: CreateVitestConfigOptions,
 ): UserConfigExport
+
+/**
+ * The Vitest config a workspace runs on: test files share one module registry (no re-import of the app
+ * per file) except those that mock modules, which run isolated; `cloudflare:sockets` resolves to a stub
+ * and `@max-network/worker-utils` is inlined so its IMAP and SMTP modules load in Node. `overrides` is
+ * merged over it with Vitest's `mergeConfig`.
+ */
+export declare function workspaceTestConfig(root: string, overrides?: ViteUserConfig): ViteUserConfig
