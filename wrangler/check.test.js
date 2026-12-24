@@ -34,6 +34,27 @@ describe('wrangler-check', () => {
     assert.match(results[2].problem ?? '', /Could not resolve/)
   })
 
+  it('fails an environment whose Worker is over the size limit, or whose size is unknown', async () => {
+    const sizes = { '': 'Total Upload: 812.40 KiB / gzip: 160.11 KiB', beta: 'Total Upload: 812.41 KiB / gzip: 160.11 KiB', prod: '' }
+    const run = (args) => ({ status: 0, output: sizes[args.includes('--env') ? args[args.indexOf('--env') + 1] : ''] })
+    const limited = await checkWrangler({ envs: ['', 'beta', 'prod'], maxUpload: 812.4, run })
+    assert.deepEqual(limited.map((r) => [r.ok, r.uploadKiB]), [[true, 812.4], [false, 812.41], [false, undefined]])
+    assert.ok((await checkWrangler({ envs: ['', 'beta', 'prod'], run })).every((r) => r.ok))
+  })
+
+  it('names a bundled file that one wide character makes twice as large in memory', async () => {
+    const run = (args) => {
+      const outdir = args[args.indexOf('--outdir') + 1]
+      writeFileSync(join(outdir, 'index.js'), args.includes('beta') ? 'const quote = /[\u2019]/' : 'const quote = /[\\u2019]/, size = "m\u00b2"')
+      writeFileSync(join(outdir, 'index.js.map'), '\u2019')
+      return { status: 0, output: '' }
+    }
+    const [top, beta] = await checkWrangler({ envs: ['', 'beta'], oneByte: true, run })
+    assert.equal(top.ok, true)
+    assert.match(beta.problem ?? '', /^index\.js has U\+2019/)
+    assert.ok((await checkWrangler({ envs: ['beta'], run })).every((r) => r.ok))
+  })
+
   it('runs every environment at once and keeps the order they were named in', async () => {
     const started = []
     const release = []
@@ -79,6 +100,10 @@ describe('wrangler-check', () => {
     assert.deepEqual(parseCheckArgs(['top', 'beta']), { envs: ['', 'beta'], wranglerArgs: [] })
     assert.deepEqual(parseCheckArgs(['--config', 'w.toml', 'top', 'beta']), { envs: ['', 'beta'], config: 'w.toml', wranglerArgs: [] })
     assert.deepEqual(parseCheckArgs(['beta', '--config', 'w.toml']), { envs: ['beta'], config: 'w.toml', wranglerArgs: [] })
+    assert.deepEqual(parseCheckArgs(['--max-upload', '2048', 'top', 'beta']), { envs: ['', 'beta'], maxUpload: 2048, wranglerArgs: [] })
+    assert.deepEqual(parseCheckArgs(['--one-byte', 'top', 'beta']), { envs: ['', 'beta'], oneByte: true, wranglerArgs: [] })
+    assert.throws(() => parseCheckArgs(['--max-upload', 'top', 'beta']), /size in KiB/)
+    assert.throws(() => parseCheckArgs(['top', '--max-upload']), /needs a value/)
     assert.deepEqual(parseCheckArgs([]), { envs: [''], wranglerArgs: [] })
   })
 
