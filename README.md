@@ -545,9 +545,20 @@ it; `--config <file>` names another. Arguments after `--` go to wrangler: `-- --
 Worker only Vite can bundle, `-- --containers-rollout=none` to skip a container image build. Run it
 in CI before migrations and deploy, so a broken config fails while the database is untouched.
 
+`--max-upload <KiB>` also fails an environment whose Worker is larger than that, uncompressed as wrangler
+reports it. Set it a little above today's size, so a dependency nobody meant to ship breaks the build:
+
+```json
+{ "scripts": { "check:worker": "wrangler-check --max-upload 2048 --one-byte top beta" } }
+```
+
+`--one-byte` fails on a script or text module with a character outside Latin-1. A single one makes V8
+store the whole file at two bytes per character, which counts against the Worker's 128 MB. Bundlers
+escape such characters in strings but leave regular expressions as written: use `\u2019` there.
+
 The environments run concurrently and are reported in the order named. When the config has a custom
 `build` command they run one after another, because each run would write to the same output folder.
-`checkWrangler` is async and resolves to one `{ env, ok, problem? }` per environment; its `run` option
+`checkWrangler` is async and resolves to one `{ env, ok, problem?, uploadKiB? }` per environment; its `run` option
 may return the `{ status, output }` of a wrangler run directly or as a promise.
 
 ## tsgo

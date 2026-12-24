@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -24,6 +24,46 @@ export function configWarnings(output) {
   const rest = text.slice(start)
   const end = rest.search(/\n\s*\n(?=\S)(?!\s*-)/)
   return (end === -1 ? rest : rest.slice(0, end)).trim()
+}
+
+/**
+ * The uncompressed Worker size in KiB that wrangler reports, or null when it reports none.
+ * @param {string} output
+ * @returns {number | null}
+ */
+export function uploadKiB(output) {
+  const size = /Total Upload:\s*([\d.]+)\s*KiB/.exec(output.replace(ANSI, ''))?.[1]
+  return size === undefined ? null : Number(size)
+}
+
+/**
+ * What is wrong with the size of an upload that may be at most `maxUpload` KiB, or null.
+ * @param {string} output
+ * @param {number} maxUpload
+ * @returns {string | null}
+ */
+function uploadProblem(output, maxUpload) {
+  const size = uploadKiB(output)
+  if (size === null) return 'wrangler reported no upload size to check against --max-upload'
+  return size > maxUpload ? `the Worker is ${size} KiB, over the limit of ${maxUpload} KiB: look for a dependency it does not need` : null
+}
+
+const TEXT_MODULE = /\.(?:m?js|html|css|txt|svg|json)$/
+
+/**
+ * Each bundled text file in `dir` that V8 has to store at two bytes per character, with the first
+ * character outside Latin-1 that causes it.
+ * @param {string} dir
+ * @returns {string[]}
+ */
+export function wideModules(dir) {
+  return readdirSync(dir).filter((file) => TEXT_MODULE.test(file)).flatMap((file) => {
+    const text = readFileSync(join(dir, file), 'utf8')
+    const at = text.search(/[^\u0000-\u00ff]/)
+    if (at === -1) return []
+    const code = text.charCodeAt(at).toString(16).toUpperCase().padStart(4, '0')
+    return `${file} has U+${code}, so its ${text.length} characters take two bytes each in memory: write it as an escape near ${JSON.stringify(text.slice(Math.max(0, at - 40), at + 20))}`
+  })
 }
 
 /**
@@ -74,11 +114,13 @@ function runWrangler(args, cwd) {
  * fails on a bundling error or any configuration warning. `""` is the top-level config. Runs all at
  * once, or one by one when the config has a custom build, which writes to the same output each time.
  * `wranglerArgs` go to wrangler as given, e.g. `--no-bundle` for a Worker only Vite can bundle.
+ * `maxUpload` fails an environment whose uncompressed Worker is larger, in KiB, and `oneByte` one
+ * with a script or text module that {@link wideModules} finds.
  * Results come back in the order `envs` named them.
- * @param {{ envs: string[], config?: string, wranglerArgs?: string[], cwd?: string, run?: (args: string[]) => Promise<{ status: number | null, output: string }> | { status: number | null, output: string } }} options
- * @returns {Promise<{ env: string, ok: boolean, problem?: string }[]>}
+ * @param {{ envs: string[], config?: string, maxUpload?: number, oneByte?: boolean, wranglerArgs?: string[], cwd?: string, run?: (args: string[]) => Promise<{ status: number | null, output: string }> | { status: number | null, output: string } }} options
+ * @returns {Promise<{ env: string, ok: boolean, problem?: string, uploadKiB?: number }[]>}
  */
-export async function checkWrangler({ envs, config, wranglerArgs = [], cwd = process.cwd(), run }) {
+export async function checkWrangler({ envs, config, maxUpload, oneByte = false, wranglerArgs = [], cwd = process.cwd(), run }) {
   const exec = run ?? ((args) => runWrangler(args, cwd))
   const file = config ?? sourceConfig(cwd)
   const path = file && resolve(cwd, file)
@@ -90,7 +132,11 @@ export async function checkWrangler({ envs, config, wranglerArgs = [], cwd = pro
       const warnings = configWarnings(output)
       if (warnings) return { env, ok: false, problem: warnings }
       if (status !== 0) return { env, ok: false, problem: output.replace(ANSI, '').trim().split('\n').slice(-20).join('\n') }
-      return { env, ok: true }
+      const size = uploadKiB(output)
+      const reported = size === null ? {} : { uploadKiB: size }
+      const tooLarge = maxUpload === undefined ? null : uploadProblem(output, maxUpload)
+      const problems = [...(tooLarge ? [tooLarge] : []), ...(oneByte ? wideModules(outdir) : [])]
+      return problems.length > 0 ? { env, ok: false, problem: problems.join('\n'), ...reported } : { env, ok: true, ...reported }
     } finally {
       rmSync(outdir, { recursive: true, force: true })
     }
@@ -102,21 +148,37 @@ export async function checkWrangler({ envs, config, wranglerArgs = [], cwd = pro
 }
 
 /**
- * `[--config <file>] <env>... [-- <wrangler args>]` into the environments to check; `top` or `""`
- * is the top level, no environment means the top level alone, and everything after `--` goes to
- * wrangler unchanged.
+ * The value after `name` in `args`, and the arguments without the pair.
  * @param {string[]} args
- * @returns {{ envs: string[], config?: string, wranglerArgs: string[] }}
+ * @param {string} name
+ * @returns {{ value?: string, rest: string[] }}
+ */
+function takeOption(args, name) {
+  const at = args.indexOf(name)
+  if (at === -1) return { rest: args }
+  const value = args[at + 1]
+  if (value === undefined) throw new Error(`${name} needs a value`)
+  return { value, rest: [...args.slice(0, at), ...args.slice(at + 2)] }
+}
+
+/**
+ * `[--config <file>] [--max-upload <KiB>] [--one-byte] <env>... [-- <wrangler args>]` into the
+ * environments to check; `top` or `""` is the top level, no environment means the top level alone, and everything
+ * after `--` goes to wrangler unchanged.
+ * @param {string[]} args
+ * @returns {{ envs: string[], config?: string, maxUpload?: number, oneByte?: boolean, wranglerArgs: string[] }}
  */
 export function parseCheckArgs(args) {
   const split = args.indexOf('--')
   const own = split === -1 ? args : args.slice(0, split)
   const wranglerArgs = split === -1 ? [] : args.slice(split + 1)
-  const configAt = own.indexOf('--config')
-  const config = configAt === -1 ? undefined : own[configAt + 1]
-  const rest = configAt === -1 ? own : [...own.slice(0, configAt), ...own.slice(configAt + 2)]
+  const { value: config, rest: afterConfig } = takeOption(own, '--config')
+  const { value: limit, rest: afterLimit } = takeOption(afterConfig, '--max-upload')
+  const rest = afterLimit.filter((arg) => arg !== '--one-byte')
+  const maxUpload = limit === undefined ? undefined : Number(limit)
+  if (maxUpload !== undefined && !(maxUpload > 0)) throw new Error(`--max-upload needs a size in KiB, got "${limit}"`)
   const envs = rest.map((env) => (env === 'top' ? '' : env))
-  return { envs: envs.length > 0 ? envs : [''], ...(config ? { config } : {}), wranglerArgs }
+  return { envs: envs.length > 0 ? envs : [''], ...(config ? { config } : {}), ...(maxUpload === undefined ? {} : { maxUpload }), ...(rest.length < afterLimit.length ? { oneByte: true } : {}), wranglerArgs }
 }
 
 export { label as envLabel }
